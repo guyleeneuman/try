@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Cactus Hunter – Ultimate Cowboy</title>
+
+<style>
+* { box-sizing:border-box; margin:0; padding:0; font-family:'Trebuchet MS',sans-serif;}
+body {overflow:hidden;}
+
+/* SCREEN */
+.screen {display:none; width:100vw; height:100vh; align-items:center; justify-content:center; flex-direction:column; background-size:cover; background-position:center;}
+.screen.active {display:flex;}
+h1 img {max-width:80vw;}
+button {padding:16px 36px; font-size:1.3rem; border:none; border-radius:14px; background:linear-gradient(#8b5a2b,#5a3612); color:#fff; cursor:pointer; box-shadow:0 6px #3a220a;}
+button:active {transform:translateY(4px); box-shadow:0 2px #3a220a;}
+
+/* רקעים לפי מסך */
+#start { background-image:url('assets/background1.png'); }
+#instructions { background-image:url('assets/background2.png'); }
+#map { background-image:url('assets/background3.png'); }
+
+/* MAP */
+.map {display:grid; grid-template-columns:repeat(6,1fr); gap:18px; margin-top:30px;}
+.level {width:64px;height:64px;border-radius:50%;background:#b9a27c;display:flex;align-items:center;justify-content:center;font-weight:bold;color:#3a220a;font-size:1.2rem;}
+.level.open {background: radial-gradient(circle,#7cc576,#2e7d32); color:white; cursor:pointer; transition:transform 0.2s ease;}
+.level.open:hover {transform:scale(1.15);}
+
+/* GAME */
+#game {position:relative; width:100vw; height:100vh; background-size:cover; background-position:center; overflow:hidden;}
+#score, #levelLabel { position:absolute; top:10px; padding:8px 14px; font-size:1.3rem; background: rgba(0,0,0,0.5); color:#fff; border-radius:10px; }
+#score { right:10px; }
+#levelLabel { left:10px; }
+
+/* COWBOY */
+.cowboy {position:absolute; bottom:0; left:50%; transform:translateX(-50%); width:120px; height:auto; transition:transform 0.2s; z-index:10;}
+
+/* CACTUS */
+.cactus {position:absolute; animation:pop 0.25s ease-out; cursor:pointer; z-index:5;}
+.easy {width:90px;}
+.hard {width:55px;}
+.boss {width:150px; animation:bossMove 2s infinite alternate;}
+@keyframes pop {from {transform:scale(0);} to {transform:scale(1);}}
+@keyframes bossMove {0% {transform:translateY(0);} 50% {transform:translateY(-20px);} 100% {transform:translateY(0);}}
+
+/* ARROW */
+.arrow {position:absolute; width:6px; height:50px; background:linear-gradient(#5a3612,#3a220a); bottom:120px; z-index:8;}
+
+/* DUST */
+.dust {position:absolute; width:40px;height:40px; background:rgba(255,220,170,0.6); border-radius:50%; animation:dust 0.5s ease-out forwards; z-index:7;}
+@keyframes dust {to {transform:scale(2); opacity:0;}}
+
+/* END SCREEN */
+#endLevelScreen {background: rgba(0,0,0,0.7); color:white; font-size:1.2rem; display:flex; flex-direction:column; align-items:center; justify-content:center; position:absolute; top:0; left:0; width:100%; height:100%; z-index:20;}
+#endLevelScreen button {margin-top:20px;}
+</style>
+</head>
+
+<body>
+<!-- START -->
+<div id="start" class="screen active">
+  <h1><img src="assets/mainTitle.png" alt="Cactus Hunter"></h1>
+  <img src="assets/ziv.png" alt="Ziv" style="width:150px;margin:20px;">
+  <button onclick="showScreen('instructions')">התחלה</button>
+</div>
+
+<!-- INSTRUCTIONS -->
+<div id="instructions" class="screen">
+  <h1>איך משחקים</h1>
+  <p style="max-width:650px; text-align:center; font-size:1.2rem; line-height:1.6">
+    היי אבוש, זה המשחק שלך!🌵🤠<br>
+    פגעי בקקטוסים שמציצים מכל מקום.<br><br>
+    🌵 גדול = 5 נקודות<br>
+    🌵 קטן ומהיר = 10 נקודות<br><br>
+    כל שלב קשה יותר – יותר מטרות, יותר מהירות, יותר כאוס 🔥
+  </p>
+  <button onclick="showScreen('map')">למפת השלבים</button>
+</div>
+
+<!-- MAP -->
+<div id="map" class="screen">
+  <h1>שלבי המדבר</h1>
+  <div class="map" id="mapGrid"></div>
+</div>
+
+<!-- GAME -->
+<div id="game" class="screen">
+  <div id="levelLabel"></div>
+  <div id="score"></div>
+  <img class="cowboy" id="cowboy" src="assets/ziv.png" alt="Ziv">
+  <div id="endLevelScreen" style="display:none;"></div>
+</div>
+
+<script>
+const TOTAL_LEVELS = 30;
+let unlocked = Number(localStorage.getItem('unlocked')) || 1;
+let score = 0;
+let currentLevel = 1;
+let spawnTimer;
+let hitCount = 0;
+let totalCacti = 0;
+
+const screens = document.querySelectorAll('.screen');
+const game = document.getElementById('game');
+const cowboy = document.getElementById('cowboy');
+const endScreen = document.getElementById('endLevelScreen');
+
+function showScreen(id){
+  screens.forEach(s=>s.classList.remove('active'));
+  document.getElementById(id).classList.add('active');
+  if(id==='map') buildMap();
+}
+
+function buildMap(){
+  const grid = document.getElementById('mapGrid');
+  grid.innerHTML='';
+  for(let i=1;i<=TOTAL_LEVELS;i++){
+    const lvl=document.createElement('div');
+    lvl.className='level'+(i<=unlocked?' open':'');
+    lvl.textContent=i;
+    if(i<=unlocked) lvl.onclick=()=>startLevel(i);
+    grid.appendChild(lvl);
+  }
+}
+
+function startLevel(level){
+  currentLevel=level;
+  showScreen('game');
+  startGame();
+}
+
+function startGame(){
+  hitCount=0;
+  totalCacti=0;
+  endScreen.style.display='none';
+  game.querySelectorAll('.cactus,.arrow,.dust').forEach(e=>e.remove());
+  document.getElementById('score').textContent='ניקוד: '+score;
+  document.getElementById('levelLabel').textContent='שלב '+currentLevel;
+
+  // Background by stage
+  if(currentLevel<=10) game.style.backgroundImage="url('assets/background1.png')";
+  else if(currentLevel<=20) game.style.backgroundImage="url('assets/background2.png')";
+  else game.style.backgroundImage="url('assets/background3.png')";
+
+  const spawnSpeed=Math.max(750-currentLevel*18,200);
+  const levelDuration=currentLevel<26?18000+currentLevel*600:12000;
+
+  spawnTimer=setInterval(()=>spawnCactus(),spawnSpeed);
+  game.onclick=shoot;
+
+  setTimeout(endLevel,levelDuration);
+}
+
+function spawnCactus(){
+  if(game.querySelectorAll('.cactus').length>12) return;
+
+  const cactus=document.createElement('img');
+  let hardChance=currentLevel<6?0:currentLevel/28;
+  const hard=Math.random()<hardChance;
+
+  if(currentLevel===30){ // boss stage
+    cactus.src='assets/cactusBig1.png';
+    cactus.className='cactus boss';
+    cactus.dataset.points=25;
+  } else if(hard){
+    cactus.src=Math.random()<0.5?'assets/cactusSmall1.png':'assets/cactusSmall2.png';
+    cactus.className='cactus hard';
+    cactus.dataset.points=10;
+  }else{
+    cactus.src=Math.random()<0.5?'assets/cactusBig1.png':'assets/cactusBig2.png';
+    cactus.className='cactus easy';
+    cactus.dataset.points=5;
+  }
+
+  totalCacti++;
+
+  // Prevent overlap with cowboy
+  let left, top;
+  do{
+    const side=Math.floor(Math.random()*4);
+    switch(side){
+      case 0: top=0; left=Math.random()*85; break;
+      case 1: top=80+Math.random()*15; left=Math.random()*85; break;
+      case 2: top=Math.random()*80; left=0; break;
+      case 3: top=Math.random()*80; left=85; break;
+    }
+  } while(left>=35 && left<=65 && top>=60);
+
+  cactus.style.left=left+'vw';
+  cactus.style.top=top+'vh';
+
+  game.appendChild(cactus);
+  setTimeout(()=>cactus.remove(),Math.max(2600-currentLevel*40,900));
+}
+
+function shoot(e){
+  if(score/totalCacti>0.8) cowboy.src='assets/zivHappy.png';
+  else if(score/totalCacti>0.5) cowboy.src='assets/zivConfused.png';
+  else cowboy.src='assets/zivThinking.png';
+
+  cowboy.style.transform='translateX(-50%) scale(1.05)';
+  setTimeout(()=>cowboy.style.transform='translateX(-50%) scale(1)',300);
+
+  const arrow=document.createElement('div');
+  arrow.className='arrow';
+  arrow.style.left=e.clientX+'px';
+  game.appendChild(arrow);
+
+  arrow.animate(
+    [{bottom:'120px',opacity:1},{bottom:'110vh',opacity:0.7}],
+    {duration:450, easing:'ease-out'}
+  );
+
+  document.querySelectorAll('.cactus').forEach(cactus=>{
+    const r=cactus.getBoundingClientRect();
+    if(e.clientX>r.left && e.clientX<r.right){
+      score+=Number(cactus.dataset.points);
+      hitCount++;
+      spawnDust(r.left+r.width/2,r.top+r.height/2);
+      cactus.remove();
+      document.getElementById('score').textContent='ניקוד: '+score;
+    }
+  });
+
+  setTimeout(()=>arrow.remove(),500);
+}
+
+function spawnDust(x,y){
+  const d=document.createElement('div');
+  d.className='dust';
+  d.style.left=x+'px';
+  d.style.top=y+'px';
+  game.appendChild(d);
+  setTimeout(()=>d.remove(),500);
+}
+
+function endLevel(){
+  clearInterval(spawnTimer);
+  cowboy.src='assets/ziv.png';
+  unlocked=Math.max(unlocked,currentLevel+1);
+  localStorage.setItem('unlocked',unlocked);
+
+  endScreen.innerHTML=`<h2>סיימת שלב ${currentLevel}</h2>
+  <p>פגעת ב-${hitCount} מתוך ${totalCacti} קקטוסים</p>
+  <button onclick="startLevel(currentLevel)">חזור לשלב</button>
+  <button onclick="showScreen('map')">חזור למפה</button>`;
+  endScreen.style.display='flex';
+}
+</script>
+</body>
+</html>
